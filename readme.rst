@@ -5,8 +5,8 @@ SmoothUV is a spatial derainbow filter.
 
 The luma is returned unchanged.
 
-x86 uses SSE2, other CPUs (e.g. arm64) a scalar version with identical
-results.
+SSE2 and AVX2 on x86, NEON on arm64, chosen at runtime; every
+instruction set gives the same output as the C++ version.
 
 This fork uses the VapourSynth API 4 and builds wheels for Windows x64,
 Linux x86_64 and macOS arm64 (see `Fork changes`_).
@@ -24,7 +24,7 @@ Usage
 =====
 ::
 
-    smoothuv.SmoothUV(clip clip, [int radius=3, int threshold=270, bint interlaced])
+    smoothuv.SmoothUV(clip clip, [int radius=3, int threshold=270, bint interlaced, int opt=-1])
 
 
 Parameters:
@@ -54,6 +54,13 @@ Parameters:
 
         Set this parameter to override the automatic detection of
         interlaced frames.
+
+    *opt*
+        Instruction set: -1 = best available, 0 = C++, 1 = SSE2,
+        2 = AVX2, 3 = NEON. All give the same output; an instruction
+        set the CPU or build lacks is an error.
+
+        Default: -1.
 
 
 ::
@@ -111,8 +118,11 @@ Wheel (installs into ``site-packages/vapoursynth/plugins``)::
 Fork changes
 ============
 
-- VapourSynth API 4 (``VapourSynthPluginInit2``), plugin version 1.1.
-- Scalar code for CPUs without SSE2 (arm64), bit-identical to the SSE2 code.
+- VapourSynth API 4 (``VapourSynthPluginInit2``), plugin version 1.2.
+- Scalar code for CPUs without SSE2, bit-identical to the SSE2 code.
+- AVX2 (16 pixels per block where they share one window) and NEON
+  kernels, chosen at runtime (``opt``); identical output on every
+  instruction set.
 - Right edge: when the chroma width is no multiple of 8, the last columns
   were averaged over a window left of the pixel or, if that window was
   empty, set to 0 (e.g. width 852: the last two chroma columns). These

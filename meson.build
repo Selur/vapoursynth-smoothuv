@@ -1,7 +1,7 @@
 project('SmoothUV', 'cpp',
   default_options : ['buildtype=release', 'b_ndebug=if-release', 'cpp_std=c++17'],
   meson_version : '>=0.51.0',
-  version : '1.1.1'
+  version : '1.2.0'
 )
 
 # Prefer system VapourSynth headers, fall back to the vendored API 4 headers.
@@ -14,13 +14,30 @@ endif
 
 cxx = meson.get_compiler('cpp')
 msvc = cxx.get_argument_syntax() == 'msvc'
+clang_cl = cxx.get_id() == 'clang-cl'
 if not msvc
   add_project_arguments('-Wall', '-Wextra', '-Wshadow', language : 'cpp')
 endif
 
-# x86 uses the SSE2 code, every other CPU the scalar code with the same results.
-if host_machine.cpu_family() in ['x86', 'x86_64'] and not msvc
-  add_project_arguments('-mfpmath=sse', '-msse2', language : 'cpp')
+sources = ['src/SmoothUV.cpp', 'src/kernels.cpp']
+
+# C++, SSE2 (x86) and NEON (AArch64) build with the baseline instruction set; AVX2 in its own library with its
+# own flags. All give the same bytes; kernels.cpp picks one at runtime.
+cpu = host_machine.cpu_family()
+simd_args = []
+simd_libs = []
+if cpu in ['x86', 'x86_64']
+  simd_args += '-DSMOOTHUV_X86'
+  if not msvc
+    add_project_arguments('-mfpmath=sse', '-msse2', language : 'cpp')
+  endif
+  simd_libs += static_library('kernels_avx2', 'src/kernels_avx2.cpp',
+    cpp_args : simd_args + ((msvc and not clang_cl) ? ['/arch:AVX2'] : ['-mavx2']),
+    gnu_symbol_visibility : 'hidden',
+    pic : true
+  )
+elif cpu == 'aarch64'
+  simd_args += '-DSMOOTHUV_NEON'
 endif
 
 # VapourSynth only autoloads *.dylib on macOS, while Meson defaults to *.so for modules.
@@ -38,7 +55,9 @@ else
   install_dir = join_paths(libdir, 'vapoursynth')
 endif
 
-shared_module('smoothuv', 'src/SmoothUV.cpp',
+shared_module('smoothuv', sources,
+  cpp_args : simd_args,
+  link_with : simd_libs,
   dependencies : [vapoursynth_dep, cxx.find_library('m', required : false)],
   install : true,
   install_dir : install_dir,

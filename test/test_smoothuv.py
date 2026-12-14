@@ -119,6 +119,25 @@ def main():
         res = core.smoothuv.SmoothUV(src, threshold=threshold)
         check(plane(res, 1) == plane(src, 1) and plane(res, 2) == plane(src, 2), "threshold %d leaves chroma unchanged" % threshold)
 
+    # every SIMD tier of this CPU gives the bytes of the C++ path (opt=0)
+    tiers = []
+    for opt in (1, 2, 3):
+        try:
+            core.smoothuv.SmoothUV(src, opt=opt)
+            tiers.append(opt)
+        except vs.Error:
+            pass
+    print("SIMD tiers on this CPU: %s" % tiers)
+    for w, h in ((100, 60), (166, 46), (94, 38)):
+        clip = pattern_clip(w, h)
+        for radius, threshold, interlaced in ((1, 50, False), (3, 270, False), (5, 400, True), (7, 450, False)):
+            args = dict(radius=radius, threshold=threshold, interlaced=interlaced)
+            ref = chroma_digest(core.smoothuv.SmoothUV(clip, opt=0, **args))
+            for opt in [-1] + tiers:
+                check(chroma_digest(core.smoothuv.SmoothUV(clip, opt=opt, **args)) == ref,
+                      "%dx%d %s opt=%d equals opt=0" % (w, h, args, opt))
+    expect_error(lambda: core.smoothuv.SmoothUV(src, opt=7), "unknown opt rejected", "opt is not supported")
+
     expect_error(lambda: core.smoothuv.SmoothUV(src, radius=0), "radius 0 rejected", "radius")
     expect_error(lambda: core.smoothuv.SmoothUV(src, radius=8), "radius 8 rejected", "radius")
     expect_error(lambda: core.smoothuv.SmoothUV(src, threshold=451), "threshold 451 rejected", "threshold")
